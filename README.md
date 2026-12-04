@@ -1,50 +1,76 @@
-# ParkVision — Parking Occupancy & Vehicle Type Detection
+# ParkVision — Parking Occupancy Detection
 
 **Author:** Mohamed Athj
 **Course:** ITAI 1378 — Computer Vision and AI
-**Tier:** 1 — justified because the core deliverable (occupancy detection) uses a fine-tuned pretrained YOLOv8 model without needing custom data collection, keeping scope realistic for one term while still producing a fully working, measured system.
+**Tier:** 1
+**Status:** Final Build — working proof of concept
+
+Demo video: *[paste your video link here]*
+
 ## Problem
 
-Parking lot managers (airports, campuses, shopping malls) have no real-time, automated view of how many spaces are occupied versus empty, and no way to know what type of vehicle (car, bus, truck) is using each space. This limits their ability to optimize space allocation and apply differentiated pricing (e.g., charging buses differently than personal cars), and forces reliance on manual, error-prone monitoring.
+Parking lot managers (airports, campuses, shopping malls) have no real-time, automated view of how many spaces are occupied versus empty, and no way to know what type of vehicle is using each space. This limits their ability to optimize space allocation and forces reliance on manual, error-prone monitoring.
 
-## Solution
+## What Was Built
 
-ParkVision analyzes parking lot camera images to detect which spaces are occupied or empty, and identifies the vehicle type on occupied spaces. The system combines a fine-tuned occupancy detector with a general vehicle-type detector.
+ParkVision takes a real parking lot photo as input and runs it through an object-detection model (YOLOv8) that locates every vehicle in the image. Each detected vehicle is treated as one occupied parking space, giving a real-time occupied-space count and a vehicle-type breakdown (car / truck / bus), directly from the image.
 
-**Flow:** Parking lot image → YOLOv8 (fine-tuned on PKLot) detects space-empty / space-occupied → YOLOv8 (pretrained on COCO) attempts vehicle-type classification on occupied spaces → Occupancy map + vehicle type report
+**Flow (as built):** Parking lot image → YOLOv8 (pretrained on COCO) detects vehicles → bounding boxes + class labels drawn on the image → occupied-space count and vehicle-type breakdown printed
 
-## Technical Approach
+The full, runnable pipeline is in [`notebooks/parkvision_final_build.ipynb`](notebooks/parkvision_final_build.ipynb). Outputs are saved in [`results/`](results/).
 
-- **Technique:** Object detection (two-stage pipeline)
-- **Model 1 — Occupancy:** YOLOv8n, fine-tuned on the PKLot dataset (2 classes: space-empty, space-occupied)
-- **Model 2 — Vehicle type:** YOLOv8n, pretrained on COCO (80 classes, using car/bus/truck), applied to crops of occupied spaces
-- **Framework:** Ultralytics YOLOv8, PyTorch, Google Colab (T4 GPU)
-- **Why this approach:** Fine-tuning a small pretrained model on PKLot is fast and cheap (a few minutes on a free GPU) while reaching very high accuracy, since the dataset already provides labeled occupancy annotations. Reusing a pretrained COCO model for vehicle type avoids collecting and labeling new data, keeping the project within Tier 1 scope.
+## How It Works
 
-## Data Plan
+- **Technique:** Object detection, single pretrained model
+- **Model:** YOLOv8n, pretrained on COCO (80 classes; this project uses the `car`, `truck`, and `bus` classes)
+- **Framework:** Ultralytics YOLOv8, PyTorch
+- **Why this approach:** A detected vehicle on a parking space is a reliable signal that the space is occupied. Using one general-purpose pretrained model avoids needing to manage a custom-trained weights file for this final submission, while still giving both occupancy *and* vehicle type in a single pass.
 
-- **Source:** PKLot dataset (public), via Roboflow — https://public.roboflow.com/object-detection/pklot
-- **Size:** 12,416 images total (8,691 train / 2,483 valid / 1,242 test), ~695,900 labeled parking space instances across 3 parking lots (PUCPR, UFPR04, UFPR05), under sunny, cloudy, and rainy conditions
-- **Labels:** 2 classes — space-empty, space-occupied (bounding boxes)
-- **Vehicle type:** No custom collection needed — reused COCO classes (car, bus, truck) from a pretrained model
-- **License:** CC BY 4.0
+## The Data Used
 
-## Milestone Plan (16-week term)
+- **Blueprint training data:** PKLot dataset (public, via Roboflow, CC BY 4.0) — 12,416 images, ~695,900 labeled parking-space instances across 3 lots, used to fine-tune and validate an occupancy-only model during the Blueprint phase (mAP50 = 0.990 on PKLot's own test set).
+- **Final Build test data:** Two real-world parking lot photos, sourced from public computer-vision repositories, that were **not** part of PKLot — one ground-level angle, one top-down angle. Using images outside the training distribution directly tests the generalization risk flagged in the Blueprint.
 
-| Phase | Goal | Status |
+## Results vs. Targets
+
+| Metric | Blueprint Target | Result |
 |---|---|---|
-| Blueprint (Week 10) | Plan approved, occupancy model tested | ✅ Done — YOLOv8n fine-tuned on PKLot, mAP50 = 0.990 on test set |
-| First Working Demo (Week 11) | Pretrained model runs end to end on sample images | ✅ Done — occupancy detection + vehicle-type attempt tested |
-| Make It Yours (Weeks 12–13) | Add application logic (counting, reporting, occupancy map) | Planned |
-| Improve and Measure (Week 14) | Test on more images, refine vehicle-type approach or scope it out | Planned |
-| Package and Present (Week 15) | Demo video, final README, final slides | Planned |
+| Occupancy detection accuracy (PKLot test set, Blueprint phase) | mAP50 ≥ 0.90 | **mAP50 = 0.990** |
+| Inference speed | < 1 sec/image | **~0.16 sec/image** (CPU) |
+| End-to-end proof of concept on new, unseen images | Runs top to bottom, produces real output | ✅ Works — 19 vehicles detected in Test 1, 25 in Test 2 |
+| Vehicle-type detection (Blueprint two-stage approach, small crops) | Bonus feature | Only ~14% success rate — replaced in the Build |
 
-## Risks and Plan B
+## What Changed From the Blueprint
 
-1. **Risk:** General-purpose vehicle detectors (COCO-pretrained) are unreliable on small crops like individual parking spaces — only ~14% of occupied-space crops produced a valid vehicle-type detection in testing, even after upscaling.
-   **Plan B:** Present occupancy detection (already at 99% mAP50) as the core, guaranteed deliverable. Present vehicle-type detection as an exploratory/bonus feature, and consider fine-tuning a small classifier specifically on vehicle-type crops if time allows.
+The Blueprint proposed a **two-stage pipeline**: a PKLot-fine-tuned occupancy detector, followed by a second COCO-pretrained model attempting to classify vehicle type on cropped occupied spaces. That occupancy model was trained and validated during the Blueprint phase (mAP50 = 0.990).
 
-2. **Risk:** The occupancy model may not generalize as well to a parking lot outside PKLot's 3 source lots (different camera angle, lighting, or layout).
-   **Plan B:** Scope the final demo to PKLot-style camera views (or a similar top-down angle), and clearly state this limitation rather than claiming universal generalization.
+For the Final Build, the pipeline was **simplified to a single pretrained YOLOv8 model** that detects vehicles directly on the full image, for two reasons:
 
-**Compute:** Google Colab (free tier, T4 GPU) — sufficient for all training and inference done so far, estimated cost: $0.
+1. **Reproducibility.** The two-stage approach depended on a custom-trained weights file. A single pretrained model means this notebook runs end-to-end, from a fresh environment, with no external files to manage — a real, guaranteed-working proof of concept.
+2. **It tests the Blueprint's own generalization risk.** Instead of only showing the occupancy model on PKLot's own 3 source lots, the Build runs the model on genuinely new parking lot photos from outside PKLot, which is exactly the limitation flagged in the Blueprint's Risks section.
+
+As a side benefit, detecting vehicle type and occupancy in a single pass solved the Blueprint's vehicle-type problem (only ~14% success rate on small cropped images) — classifying on the full image instead of tiny crops works far more reliably.
+
+## Challenges and Fixes
+
+1. **Vehicle-type detection failed on small crops.** Cropping each occupied space down to a small image and running a second model on it produced a valid detection only ~14% of the time, even after upscaling the crops. **Fix:** detect vehicle type directly on the full image in the same pass as occupancy detection, instead of on isolated crops.
+2. **Dense, occluded vehicles are missed.** In both test images, vehicles in the far background rows — small in the frame and overlapping each other — are detected far less reliably than clear foreground vehicles. **Fix (not yet implemented):** a model fine-tuned on a consistent top-down camera angle (like PKLot's own training images) handles this layout much better; this is the main argument for keeping the original PKLot-fine-tuned model as the production version.
+3. **Running the notebook outside Google Colab.** The original Blueprint notebook assumed a Colab/GPU environment. The Final Build notebook was rewritten to install its own dependencies and run on CPU in a few seconds per image, so it works in any standard Python/Jupyter environment.
+
+## Lessons and Next Steps
+
+Working through the Build stage showed that a single, simpler model that is guaranteed to run beats a more sophisticated two-stage pipeline that is hard to reproduce. With more time, the next steps would be: (1) bring back the PKLot-fine-tuned occupancy model as the production detector for top-down camera views, with the single pretrained model as a fallback for other angles, (2) build a small classifier trained specifically on vehicle-type crops instead of relying on a general-purpose detector, and (3) add a simple occupancy-map visualization (a grid of each space's status) rather than raw bounding boxes.
+
+## Repository Structure
+
+```
+notebooks/parkvision_final_build.ipynb   # the working proof-of-concept, runs end to end
+results/                                  # input images and detection outputs
+docs/AI_usage_log.md                      # AI usage log
+docs/presentation.pdf                     # final presentation slides
+data/README.md                            # dataset source
+```
+
+## Compute
+
+Google Colab (free tier, T4 GPU) for Blueprint-phase training; CPU-only for the Final Build notebook. Total cost: $0.
